@@ -41,7 +41,7 @@ def test_all_module_tool_contracts_match_original_fastmcp(monkeypatch):
     assert len(registered_modules) == 11
     original_tools = asyncio.run(original.get_tools())
     threaded_tools = asyncio.run(threaded.get_tools())
-    assert len(original_tools) == 90
+    assert len(original_tools) == 91  # +get_activity_story_data (2026-11-19)
     assert set(threaded_tools) == set(original_tools)
 
     for name, before in original_tools.items():

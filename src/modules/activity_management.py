@@ -242,6 +242,72 @@ def register_tools(app):
             return f"Error retrieving activity splits: {str(e)}"
 
     @app.tool()
+    async def get_activity_story_data(activity_id: int, max_points: int = 1000) -> str:
+        """Read-only bundle for the running-story bot: summary, raw laps (with moving and
+        elapsed time) and downsampled time/distance/heart-rate streams for one activity
+
+        Args:
+            activity_id: ID of the activity
+            max_points: Maximum stream points to return (100-2000, default 1000)
+        """
+        try:
+            max_points = max(100, min(int(max_points), 2000))
+            activity = garmin_client.get_activity(activity_id) or {}
+            splits = garmin_client.get_activity_splits(activity_id) or {}
+            details = garmin_client.get_activity_details(activity_id, maxchart=2000, maxpoly=0) or {}
+
+            s = activity.get('summaryDTO', {})
+            summary = {
+                "id": activity.get('activityId'),
+                "name": activity.get('activityName'),
+                "type": activity.get('activityTypeDTO', {}).get('typeKey'),
+                "location_name": activity.get('locationName'),
+                "start_time_local": s.get('startTimeLocal'),
+                "start_time_gmt": s.get('startTimeGMT'),
+                "distance_meters": s.get('distance'),
+                "duration_seconds": s.get('duration'),
+                "moving_duration_seconds": s.get('movingDuration'),
+                "elapsed_duration_seconds": s.get('elapsedDuration'),
+                "avg_hr_bpm": s.get('averageHR'),
+                "max_hr_bpm": s.get('maxHR'),
+            }
+            laps = [{
+                "lap_number": lap.get('lapIndex'),
+                "start_time_gmt": lap.get('startTimeGMT'),
+                "distance_meters": lap.get('distance'),
+                "duration_seconds": lap.get('duration'),
+                "moving_duration_seconds": lap.get('movingDuration'),
+                "elapsed_duration_seconds": lap.get('elapsedDuration'),
+                "avg_speed_mps": lap.get('averageSpeed'),
+                "avg_moving_speed_mps": lap.get('averageMovingSpeed'),
+                "max_speed_mps": lap.get('maxSpeed'),
+                "avg_hr_bpm": lap.get('averageHR'),
+                "max_hr_bpm": lap.get('maxHR'),
+                "avg_cadence": lap.get('averageRunCadence'),
+                "intensity_type": lap.get('intensityType'),
+            } for lap in splits.get('lapDTOs', [])]
+
+            keys = {m.get('key'): m.get('metricsIndex') for m in details.get('metricDescriptors', [])}
+            wanted = {"time": "sumElapsedDuration", "distance": "sumDistance",
+                      "heart_rate": "directHeartRate", "moving_time": "sumMovingDuration"}
+            rows = [r.get('metrics') or [] for r in details.get('activityDetailMetrics', [])]
+            streams = {}
+            for name, key in wanted.items():
+                i = keys.get(key)
+                if i is not None:
+                    streams[name] = [row[i] if i < len(row) else None for row in rows]
+            n = len(rows)
+            if n > max_points:
+                pick = sorted({round(k * (n - 1) / (max_points - 1)) for k in range(max_points)})
+                streams = {k: [v[i] for i in pick] for k, v in streams.items()}
+
+            return json.dumps({"summary": summary, "laps": laps, "streams": streams,
+                               "stream_points": len(streams.get("time", [])),
+                               "stream_source_points": n}, indent=None)
+        except Exception as e:
+            return f"Error retrieving activity story data: {str(e)}"
+
+    @app.tool()
     async def get_activity_typed_splits(activity_id: int) -> str:
         """Get typed splits for an activity
 
