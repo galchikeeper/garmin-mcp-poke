@@ -86,3 +86,18 @@ def test_store_roundtrips_new_fields():
     state = {"version": 1, "last_error_phase": "garth.post", "last_error_status": 404, "profile": PROFILE}
     codec = TokenCodec(key)
     assert codec.decode(codec.encode(state)) == state
+
+
+def test_profile_phase_404_still_cools_down():
+    proxy, store, factory, _ = make({"version": 1, "tokens": "persisted-test-tokens"})
+    factory.client.login_errors = [http_error(404)]
+    with pytest.raises(GarminUnavailable):
+        proxy.get_stats("2026-12-16")
+    assert store.state["failure_count"] == 1 and store.state["login_cooldown_until"] > 0
+
+
+def test_cached_profile_attribute_does_not_reset_failure_streak():
+    proxy, store, _, _ = make({"version": 1, "tokens": "persisted-test-tokens", "profile": PROFILE,
+                               "failure_count": 2})
+    assert proxy.display_name == "test-display"
+    assert store.state["failure_count"] == 2
