@@ -5,6 +5,7 @@ profile/settings, so it runs only on a real MCP call, never on /health.
 """
 import functools
 import math
+import sys
 import threading
 import time
 from datetime import datetime, timezone
@@ -20,6 +21,11 @@ suppress_upstream_logs()
 
 BACKOFF = (15 * 60, 60 * 60, 6 * 60 * 60, 24 * 60 * 60)
 RECOVERY_HOLD = 6 * 60 * 60
+PROFILE_FIELDS = ("display_name", "full_name", "unit_system")
+# Plain request errors (bad parameters, no data, parse failures) prove Garmin
+# answered without throttling; they must not climb the cooldown ladder.
+BENIGN_STATUSES = frozenset({400, 404, 405, 409, 410, 412, 422})
+PARSE_ERRORS = (ValueError, KeyError, TypeError, IndexError, AttributeError)
 
 
 class GarminUnavailable(RuntimeError):
@@ -99,6 +105,7 @@ class GarminProxy:
         self._persistence_error = None
         self._load_retry_at = 0
         self._dirty = False
+        self._phase = None
         self._state = {"version": 1, "tokens": None, "failure_count": 0,
                        "login_cooldown_until": 0, "last_login_at": None,
                        "last_success_at": None, "last_error": None}
@@ -155,7 +162,9 @@ class GarminProxy:
                 # Persist before exchange: a crash cannot cause an immediate
                 # exchange loop after restart. Outer calls are serialized.
                 self._arm_recovery_guard()
+                outer_phase, self._phase = self._phase, "refresh"
                 original_refresh()
+                self._phase = outer_phase
                 self._state["tokens"] = client.garth.dumps()
                 self._state["last_refresh_at"] = self._clock()
                 self._save()  # immediately persist before fetching API data
@@ -180,8 +189,29 @@ class GarminProxy:
                 self._state.get("login_cooldown_until", 0), until)
             self._save()
 
+    def _benign(self, exc, status):
+        if status in BENIGN_STATUSES:
+            return True
+        return status is None and isinstance(exc, PARSE_ERRORS) and not isinstance(
+            exc, (GarminConnectAuthenticationError, GarminConnectTooManyRequestsError))
+
+    def _record_phase(self, status):
+        self._state["last_error_phase"] = self._phase
+        self._state["last_error_status"] = status if isinstance(status, int) else None
+        print(f"[garmin] failure phase={self._phase} status={self._state['last_error_status']} "
+              f"code={self._state.get('last_error')}", file=sys.stderr, flush=True)
+
     def _failure(self, exc):
         status, retry_after = error_details(exc, self._clock())
+        if self._benign(exc, status) and self._phase != "refresh":
+            # Garmin answered normally: drop the pre-armed guard, keep the streak.
+            self._state.update(login_cooldown_until=0, last_error="GARMIN_REQUEST_FAILED")
+            self._record_phase(status)
+            try:
+                self._save()
+            except GarminUnavailable:
+                pass
+            return "GARMIN_REQUEST_FAILED"
         count = self._state.get("failure_count", 0) + 1
         wait = max(BACKOFF[min(count - 1, 3)], retry_after)
         if status == 429:
@@ -195,6 +225,7 @@ class GarminProxy:
                            login_cooldown_until=self._clock() + wait)
         if status == 429:
             self._state["last_rate_limit_at"] = self._clock()
+        self._record_phase(status)
         self._ready = False
         try:
             self._save()
@@ -215,8 +246,13 @@ class GarminProxy:
             self._save()
         if self._client is None:
             raise GarminUnavailable(self._state.get("last_error") or "LOCAL_TOKEN_SEED_REQUIRED")
+        if not self._ready and self._restore_profile():
+            # Cold start with a saved profile: tokens are already loaded
+            # offline, so a restart makes zero Garmin calls.
+            self._ready = True
         if not self._ready:
             self._arm_recovery_guard()
+            self._phase = "profile"
             try:
                 # Pinned API restores tokens then obtains profile/settings.
                 # No credentials exist in this client for password fallback.
@@ -225,6 +261,7 @@ class GarminProxy:
                 raise
             except Exception as exc:
                 raise GarminUnavailable(self._failure(exc)) from None
+            self._save_profile()
             # Profile bootstrap is not success of the requested tool. Preserve
             # the failure streak until that tool actually succeeds, otherwise
             # repeated data-API 429s would never escalate beyond attempt one.
@@ -232,6 +269,23 @@ class GarminProxy:
             self._save()
             self._ready = True
         return self._client
+
+    def _restore_profile(self):
+        profile = self._state.get("profile")
+        if not isinstance(profile, dict) or not isinstance(profile.get("display_name"), str) \
+                or not profile["display_name"]:
+            return False
+        for field in PROFILE_FIELDS:
+            value = profile.get(field)
+            setattr(self._client, field, value if isinstance(value, str) else None)
+        return True
+
+    def _save_profile(self):
+        name = getattr(self._client, "display_name", None)
+        if isinstance(name, str) and name:
+            self._state["profile"] = {
+                field: (value if isinstance(value := getattr(self._client, field, None), str) else None)
+                for field in PROFILE_FIELDS}
 
     def warmup(self):
         """Retrieve/decrypt saved state only. Never contact Garmin here."""
@@ -261,6 +315,9 @@ class GarminProxy:
             "uptime_seconds": max(0, int(self._clock() - self._started)),
             "persistence_error": self._persistence_error,
             "last_error": state.get("last_error"),
+            "last_error_phase": state.get("last_error_phase"),
+            "last_error_status": state.get("last_error_status"),
+            "profile_cached": isinstance(state.get("profile"), dict),
             "server_password_login_enabled": False,
         }
 
@@ -268,6 +325,7 @@ class GarminProxy:
         with self._lock:
             client = self._ensure()
             self._arm_recovery_guard()
+            self._phase = ("garth." if raw_garth else "") + name
             try:
                 target = client.garth if raw_garth else client
                 result = getattr(target, name)(*args, **kwargs)

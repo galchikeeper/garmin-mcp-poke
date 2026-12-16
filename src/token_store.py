@@ -70,6 +70,18 @@ def _validate_state(state):
             continue
         if type(value) not in (int, float) or not 0 <= value <= 253402300799:
             raise TokenStoreError("invalid_state")
+    phase = state.get("last_error_phase")
+    if phase is not None and (not isinstance(phase, str) or not re.fullmatch(r"[a-z_.0-9]{1,64}", phase)):
+        raise TokenStoreError("invalid_state")
+    status = state.get("last_error_status")
+    if status is not None and (type(status) is not int or not 100 <= status <= 599):
+        raise TokenStoreError("invalid_state")
+    profile = state.get("profile")
+    if profile is not None and (not isinstance(profile, dict)
+                                or set(profile) - {"display_name", "full_name", "unit_system"}
+                                or any(v is not None and (not isinstance(v, str) or len(v) > 200)
+                                       for v in profile.values())):
+        raise TokenStoreError("invalid_state")
     error = state.get("last_error")
     if error is not None and (not isinstance(error, str) or error not in SAFE_ERROR_CODES):
         raise TokenStoreError("invalid_state")

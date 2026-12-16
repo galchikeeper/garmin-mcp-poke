@@ -74,6 +74,30 @@ do not install both mechanisms without an operational reason. Free monitoring do
 not provide a guarantee of uninterrupted service.
 [UptimeRobot plan details](https://uptimerobot.com/pricing/)
 
+## External uptime pinger (recommended primary, 2026-12-16)
+
+Observed: the GitHub schedule above ran about once a day (2026-12-14, 12-15, 12-16)
+instead of every ten minutes, so the service slept after 15 idle minutes and
+restarted on the next request. Restarts no longer contact Garmin when a profile is
+cached in the Gist state, but fewer restarts still means fewer cold starts.
+
+The owner sets this up personally (no account is created on their behalf):
+
+1. Sign up for a free UptimeRobot account (https://uptimerobot.com).
+2. Add monitor → type **HTTP(s)**, friendly name `garmin-mcp health`,
+   URL `https://garmin-mcp-server-kj2q.onrender.com/health`,
+   interval **5 minutes** (free-plan minimum; under Render's 15-minute idle limit).
+3. Method GET, no authentication, no keyword required. A cold start can take
+   about a minute, so set the request timeout to the maximum offered.
+4. Alerts are optional (email to yourself only).
+5. After 24 hours, check the monitor history shows regular checks, then turn the
+   GitHub job off by setting the repository variable `RENDER_FREE_HOURS_VERIFIED`
+   to `false` (one primary mechanism, as noted above).
+
+Render hours: one always-on service uses 720–744 of the 750 monthly workspace
+hours. Do not add a second always-on free service to the same workspace.
+`/health` never calls Garmin, so pinging it cannot trigger a Garmin 429.
+
 ## Tokens and 429 recovery
 
 GitHub **secret** Gists are unlisted, not private: anyone with the URL can read
