@@ -18,7 +18,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from tool_runtime import GarminMCP
-from config import PORT, HOST
+from config import PORT, HOST, MCP_PATH
 from garmin_client import init_garmin_client
 
 # Import all tool modules
@@ -86,5 +86,6 @@ if __name__ == "__main__":
         transport="http",
         host=HOST,
         port=PORT,
+        path=MCP_PATH,
         stateless_http=True,
     )

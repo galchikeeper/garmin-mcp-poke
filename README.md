@@ -4,7 +4,30 @@ The existing Garmin tools remain available over Streamable HTTP at `/mcp`.
 Authentication state now survives Render free-instance restarts through encrypted
 GitHub Gist persistence. Process startup and `GET /health` never call Garmin.
 
-## Recovery setup
+## Recommended setup: Garmin's official Personal API
+
+Garmin opened a free, read-only [Personal API](https://developer.garmin.com/gc-developer-program/personal/personal-faq/)
+to individuals in October 2026. With `GARMIN_PERSONAL_API_KEY` set, the server uses only
+that API. No password, OAuth1 seed or MFA is involved.
+
+1. In Garmin Connect on the web, open the Personal API Key page, accept the terms and
+   create a key (30 days to 1 year; shown once; Garmin emails before it expires).
+2. Put it in Render as `GARMIN_PERSONAL_API_KEY`. Never put it in Git or a chat.
+3. Set `MCP_PATH` to a long random value such as `<random>/mcp`, then use that full URL in
+   the connector. The tools have no login, so anyone knowing the default `/mcp` URL of this
+   public repository could read the account's data.
+
+Activities, laps, heart rate and distance streams, sleep, HRV, heart rate, steps and
+Body Battery work. Laps and streams are decoded from the original FIT file, because the
+official API has no lap endpoint. Other tools, including every write, answer
+`NOT_OFFERED_BY_OFFICIAL_GARMIN_API`. One key exchange serves about 23 hours and the
+access token is kept in the encrypted Gist across restarts. A 429 pauses calls for 15
+minutes or `Retry-After`, whichever is longer. Tested offline only until a key is set.
+
+Removing the key returns to the legacy client described below. That client depends on the
+unmaintained garth login; its token exchange has answered 429 since September 2026.
+
+## Legacy recovery setup
 
 1. Install the tested dependency family:
    `python -m pip install -r requirements-dev.txt`.

@@ -13,7 +13,8 @@ from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 
 from garminconnect import Garmin, GarminConnectAuthenticationError, GarminConnectTooManyRequestsError
-from config import GARMINTOKENS_BASE64, GIST_ID, GITHUB_TOKEN, TOKEN_ENCRYPTION_KEY
+from config import (GARMIN_PERSONAL_API_KEY, GARMINTOKENS_BASE64, GIST_ID, GITHUB_TOKEN,
+                    TOKEN_ENCRYPTION_KEY)
 from token_store import TokenStore, TokenStoreError
 from safe_logging import suppress_upstream_logs
 
@@ -374,4 +375,7 @@ def init_garmin_client():
             store = TokenStore(GIST_ID, GITHUB_TOKEN, TOKEN_ENCRYPTION_KEY)
         except TokenStoreError:
             pass
+    if GARMIN_PERSONAL_API_KEY:
+        from personal_api import PersonalApiProxy
+        return PersonalApiProxy(GARMIN_PERSONAL_API_KEY, store=store)
     return GarminProxy(store=store, seed=GARMINTOKENS_BASE64)
