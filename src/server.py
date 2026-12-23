@@ -18,7 +18,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from tool_runtime import GarminMCP
-from config import PORT, HOST, MCP_PATH
+from config import GARMIN_PERSONAL_API_KEY, PORT, HOST, MCP_PATH
 from garmin_client import init_garmin_client
 
 # Import all tool modules
@@ -81,6 +81,11 @@ if __name__ == "__main__":
 
     # Restore persisted state only. Never call Garmin on a health ping.
     threading.Thread(target=garmin_client.warmup, daemon=True).start()
+
+    check_date = os.getenv("GARMIN_STARTUP_CHECK_DATE", "").strip()
+    if check_date and GARMIN_PERSONAL_API_KEY:
+        from personal_api import startup_check
+        threading.Thread(target=startup_check, args=(garmin_client, check_date), daemon=True).start()
 
     mcp.run(
         transport="http",

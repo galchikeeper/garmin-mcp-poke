@@ -258,3 +258,13 @@ def test_backend_is_selected_by_key_only(monkeypatch, key, expected):
     monkeypatch.setattr(garmin_client, "GARMIN_PERSONAL_API_KEY", key)
     monkeypatch.setattr(garmin_client, "GIST_ID", "")
     assert type(garmin_client.init_garmin_client()).__name__ == expected
+
+
+def test_startup_check_logs_laps_and_only_safe_errors(world, capsys):
+    personal_api.startup_check(world.proxy, "2026-12-23")
+    shown = capsys.readouterr().err
+    assert "[400.0, 80.0, 80.0, 175]" in shown and shown.rstrip().endswith("done")
+    world.garmin.override.append((None, reply(500, KEY)))
+    personal_api.startup_check(world.proxy, "2026-12-23")
+    shown = capsys.readouterr().err
+    assert "failed GARMIN_REQUEST_FAILED_500" in shown and KEY not in shown

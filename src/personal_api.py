@@ -372,3 +372,25 @@ class PersonalApiProxy:
         if name.startswith("_"):
             raise AttributeError(name)
         raise GarminUnavailable("NOT_OFFERED_BY_OFFICIAL_GARMIN_API")
+
+
+def startup_check(proxy, date):
+    """Log one day's activities and laps, to verify a new key from the private Render log.
+
+    Runs only while GARMIN_STARTUP_CHECK_DATE is set; clear it afterwards.
+    """
+    def show(text):
+        print("[garmin-check] " + text, file=sys.stderr, flush=True)
+
+    try:
+        for item in proxy.get_activities_by_date(date, date):
+            show(f"activity {item.get('activityId')} start={item.get('startTimeLocal')} "
+                 f"m={item.get('distance')} s={item.get('duration')} hr={item.get('averageHR')}")
+            recording = proxy._recording(item["activityId"])
+            show("laps [m,s,elapsed,hr] " + json.dumps(
+                [[round(lap.get(key) or 0, 1) for key in
+                  ("distance", "duration", "elapsedDuration", "averageHR")]
+                 for lap in recording["laps"]]) + f" points={len(recording['rows'])}")
+        show("done")
+    except Exception as exc:
+        show(f"failed {exc if isinstance(exc, GarminUnavailable) else type(exc).__name__}")
