@@ -82,6 +82,8 @@ class Garmin:
             return reply(body=token(self.clock() + 86400))
         assert method == "GET" and headers["Authorization"].startswith("Bearer ")
         if "/download-service/" in path:
+            if "application/x-zip-compressed" not in headers["Accept"]:
+                return reply(406)
             return reply(body=recording())
         if "/search/activities" in path:
             rows = [{"activityId": n, "distance": 3800.0} for n in range(1, 121)]

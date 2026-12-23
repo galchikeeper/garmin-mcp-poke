@@ -42,6 +42,8 @@ PAGE = 50            # Garmin rejects larger activity pages
 MAX_PAGES = 20
 MAX_FIT_BYTES = 50 * 1024 * 1024
 FIT_CACHE = 4
+# Garmin answers 406 unless x-zip-compressed is listed (seen live 2026-12-23)
+ZIP_TYPES = "application/zip, application/x-zip-compressed, application/octet-stream"
 STATE_KEY = "personal_api"
 
 
@@ -333,7 +335,7 @@ class PersonalApiProxy:
         with self._lock:
             if activity_id not in self._fits:
                 archive = self._get(f"/download-service/files/activity/{activity_id}",
-                                    accept="application/zip, application/octet-stream")
+                                    accept=ZIP_TYPES)
                 if not archive:
                     raise GarminUnavailable("GARMIN_RECORDING_UNREADABLE")
                 self._fits[activity_id] = parse_fit(archive)
